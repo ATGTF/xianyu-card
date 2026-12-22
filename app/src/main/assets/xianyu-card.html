@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>闲鱼拯救卡</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: #1a1a2e;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 16px;
+    min-height: 100vh;
+    /* 默认全页面不可选：只有卡片文字能长按复制 */
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  #editor {
+    width: 100%;
+    border: 1px solid #4a4a9a;
+    outline: none;
+    resize: none;
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: 16px;
+    line-height: 1.5;
+    color: #e8e8f5;
+    background: #2b2b55;
+    min-height: 96px;
+    display: block;
+    /* 输入框照常打字、粘贴、选字 */
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  #card {
+    margin-top: 16px;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    background: #000;
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .cardPart {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 12px 16px;
+    overflow: hidden;
+    font-size: 6.4vw;
+    font-weight: 700;
+    line-height: 1.7;
+    text-align: left;
+    white-space: pre-wrap;
+    word-break: break-all;
+    /* 卡片内文字能长按选中复制 */
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+  /* 下半部分文字靠本半区左上角，不垂直居中（上半部分仍居中） */
+  #cardBottom { align-items: flex-start; }
+  #cardDivider {
+    flex: none;
+    height: 1px;
+    margin: 0 16px;
+    background: currentColor;
+    opacity: 0.35;
+  }
+  #btnRow {
+    display: flex;
+    gap: 12px;
+    margin-top: 16px;
+  }
+  #editor::placeholder { color: #c9c9e8; }
+  #saveBtn {
+    margin-top: 0;
+    flex: 1;
+    min-width: 0;
+    border: 1px solid #4a4a9a;
+    border-radius: 12px;
+    padding: 14px 6px;
+    font-size: 17px;
+    font-weight: 700;
+    color: #e8e8f5;
+    background: #2b2b55;
+  }
+  #saveBtn:active { opacity: 0.85; }
+  #colorBtn {
+    margin-top: 0;
+    flex: 1;
+    min-width: 0;
+    border: 1px solid #4a4a9a;
+    border-radius: 12px;
+    padding: 14px 6px;
+    font-size: 17px;
+    font-weight: 700;
+    color: #e8e8f5;
+    background: #3d3d7a;
+  }
+  #colorBtn:active { opacity: 0.85; }
+  #colorModal {
+    position: fixed;
+    left: 0; top: 0; right: 0; bottom: 0;
+    background: rgba(0, 0, 0, 0.6);
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+    z-index: 20;
+  }
+  #colorPanel {
+    width: 100%;
+    max-height: 70vh;
+    overflow-y: auto;
+    background: #14142b;
+    border-radius: 16px 16px 0 0;
+    padding: 16px;
+  }
+  #colorTitle {
+    color: #e8e8f5;
+    font-size: 17px;
+    font-weight: 700;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .colorTitleLeft { display: flex; align-items: center; gap: 10px; }
+  #randomBtn {
+    border: 1px solid #4a4a9a;
+    border-radius: 8px;
+    padding: 2px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #e8e8f5;
+    background: #2b2b55;
+  }
+  #randomBtn:active { opacity: 0.85; }
+  #randomBtn.on { background: #4a4a9a; border-color: #8ecae6; }
+  #colorClose { color: #c9c9e8; font-size: 18px; padding: 4px 8px; }
+  #colorGrid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .pair {
+    border-radius: 10px;
+    padding: 12px 6px;
+    text-align: center;
+    border: 2px solid transparent;
+  }
+  .pair span { display: block; font-size: 18px; font-weight: 700; }
+  .pair em { display: block; font-style: normal; font-size: 12px; margin-top: 4px; opacity: 0.9; }
+  .pair.sel { border-color: #ff8fab; }
+  #toast {
+    position: fixed;
+    left: 50%;
+    bottom: 48px;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.85);
+    color: #fff;
+    padding: 10px 18px;
+    border-radius: 20px;
+    font-size: 15px;
+    display: none;
+    white-space: nowrap;
+    z-index: 30;
+  }
+</style>
+</head>
+<body>
+<textarea id="editor" rows="4" placeholder="正在编辑上半部分…"></textarea>
+<div id="card"><div id="cardTop" class="cardPart"></div><div id="cardDivider"></div><div id="cardBottom" class="cardPart"></div></div>
+<div id="btnRow">
+<button id="saveBtn" type="button">保存到相册</button>
+<button id="colorBtn" type="button">字体＆背景颜色</button>
+</div>
+<div id="colorModal">
+  <div id="colorPanel">
+    <div id="colorTitle"><span class="colorTitleLeft">选择对比色 <button id="randomBtn" type="button">随机</button></span><span id="colorClose">✕</span></div>
+    <div id="colorGrid"></div>
+  </div>
+</div>
+<div id="toast"></div>
+<script>
+(function () {
+  /* 卡片上下分两半，共用一个输入框：点哪半就改哪半 */
+  var UPPER_DEFAULT = "私信被永久限制了可以加我\nQQ：\n微信：\n手机号[同微信]：";
+  var OLD_KEY = "xianyu.cardText";
+  var OLD_DEFAULT = "私信被永久限制了可以加我\nQQ294931451或者\n微信号Yang_Wang_A\n手机号17339276227";
+  var TOP_KEY = "xianyu.cardTopText";
+  var BOTTOM_KEY = "xianyu.cardBottomText";
+  var editor = document.getElementById("editor");
+  var card = document.getElementById("card");
+  var cardTop = document.getElementById("cardTop");
+  var cardBottom = document.getElementById("cardBottom");
+  // 先读原生存储（立即写盘，划掉后台也不会丢）；没有则读 localStorage 做迁移
+  var nativeStored = null;
+  try {
+    if (window.XianyuStore && window.XianyuStore.load) {
+      nativeStored = JSON.parse(window.XianyuStore.load() || "null");
+    }
+  } catch (e) {}
+  // 上半部分：之前整卡改过字的迁移过来，没改过就用默认格式
+  var topText = UPPER_DEFAULT;
+  try {
+    if (nativeStored && nativeStored.top !== undefined && nativeStored.top !== null) topText = nativeStored.top;
+    else {
+      var savedTop = localStorage.getItem(TOP_KEY);
+      if (savedTop !== null) topText = savedTop;
+      else {
+        var savedOld = localStorage.getItem(OLD_KEY);
+        if (savedOld !== null && savedOld !== "" && savedOld !== OLD_DEFAULT) topText = savedOld;
+      }
+    }
+  } catch (e) {}
+  // 下半部分
+  var bottomText = "";
+  try {
+    if (nativeStored && nativeStored.bottom !== undefined && nativeStored.bottom !== null) bottomText = nativeStored.bottom;
+    else {
+      var savedBottom = localStorage.getItem(BOTTOM_KEY);
+      if (savedBottom !== null) bottomText = savedBottom;
+    }
+  } catch (e) {}
+
+  // 上半部分填过一次就定下来了：以后每次打开默认改下半部分
+  var topEdited = false;
+  try {
+    if (nativeStored && nativeStored.topEdited === true) topEdited = true;
+    else if (localStorage.getItem("xianyu.topEdited") === "1") topEdited = true;
+    else if (topText !== UPPER_DEFAULT) topEdited = true;
+  } catch (e) {}
+
+  // 随机开关：开着时，保存后换下一张的颜色，大退重开换第一张的颜色
+  var randomOn = false;
+  try {
+    if (nativeStored && nativeStored.randomOn === true) randomOn = true;
+    else if (localStorage.getItem("xianyu.randomOn") === "1") randomOn = true;
+  } catch (e) {}
+
+  /* 两份都存：localStorage 留作备份，原生存储立即写盘 */
+  function persistAll() {
+    try { localStorage.setItem(TOP_KEY, topText); } catch (e) {}
+    try { localStorage.setItem(BOTTOM_KEY, bottomText); } catch (e) {}
+    try { localStorage.setItem(COLOR_KEY, JSON.stringify(cardColors)); } catch (e) {}
+    try { localStorage.setItem("xianyu.topEdited", topEdited ? "1" : "0"); } catch (e) {}
+    try { localStorage.setItem("xianyu.randomOn", randomOn ? "1" : "0"); } catch (e) {}
+    try {
+      if (window.XianyuStore && window.XianyuStore.save) {
+        window.XianyuStore.save(topText, bottomText, JSON.stringify(cardColors), topEdited, randomOn);
+      }
+    } catch (e) {}
+  }
+
+  var activePart = topEdited ? "bottom" : "top";
+  function fitPart(el) {
+    var size = 6.4;
+    el.style.fontSize = size + "vw";
+    while (size > 3 && el.scrollHeight > el.clientHeight - 24) {
+      size -= 0.4;
+      el.style.fontSize = size + "vw";
+    }
+  }
+
+  function render() {
+    cardTop.textContent = topText;
+    cardBottom.textContent = bottomText;
+    fitPart(cardTop);
+    fitPart(cardBottom);
+  }
+
+  function applyActive(focus) {
+    editor.value = activePart === "top" ? topText : bottomText;
+    editor.placeholder = activePart === "top" ? "正在编辑上半部分…" : "正在编辑下半部分…";
+    if (focus) {
+      editor.focus();
+      try { var len = editor.value.length; editor.setSelectionRange(len, len); } catch (e) {}
+    }
+  }
+
+  editor.addEventListener("input", function () {
+    if (activePart === "top") { topText = editor.value; topEdited = true; }
+    else bottomText = editor.value;
+    persistAll();
+    render();
+  });
+
+  cardTop.addEventListener("click", function () { activePart = "top"; applyActive(true); });
+  cardBottom.addEventListener("click", function () { activePart = "bottom"; applyActive(true); });
+  render();
+  applyActive(false);
+
+  /* 保存：把黑卡画到 1200x900 的 canvas 上（和屏幕上的卡片一致），
+     走原生桥存到相册；没有原生桥时走浏览器下载兜底 */
+  var toast = document.getElementById("toast");
+  var toastTimer = null;
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.style.display = "block";
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.style.display = "none"; }, 2000);
+  }
+  /* 保存成功后清空下半部分：这张卡已经存好了，下一张从空的下半开始写；上半联系方式不动。
+     图片是点保存那一刻画好的，所以存进相册的还是有字的那张；清空后立即存进原生存储，
+     大退重开也不会把旧字复活回来。没保存就大退，下半还在，不丢没存的内容 */
+  function clearBottomAfterSave() {
+    bottomText = "";
+    persistAll();
+    render();
+    if (activePart === "bottom") applyActive(false);
+  }
+  window.__onGallerySaved = function (ok, msg) {
+    if (!ok) { showToast(msg || "保存失败"); return; }
+    clearBottomAfterSave();
+    if (randomOn) {
+      var p = randomizeColor();
+      showToast("已保存到相册，下一张换成" + p.name);
+    } else {
+      showToast("已保存到相册");
+    }
+  };
+
+  /* 字体 & 背景颜色：固定对比色配对，字色和底色永远成对出现；按字色排序：黄字 > 黑字 > 白字 */
+  var PAIRS = [
+    { name: "黑底黄字", bg: "#000000", fg: "#FFDE00" },
+    { name: "紫底黄字", bg: "#7E22CE", fg: "#FFDE00" },
+    { name: "深蓝底黄字", bg: "#0D47A1", fg: "#FFDE00" },
+    { name: "深绿底黄字", bg: "#1B5E20", fg: "#FFDE00" },
+    { name: "深红底黄字", bg: "#B71C1C", fg: "#FFDE00" },
+    { name: "墨绿底黄字", bg: "#004D40", fg: "#FFDE00" },
+    { name: "棕底黄字", bg: "#5D4037", fg: "#FFDE00" },
+    { name: "黄底黑字", bg: "#FFDE00", fg: "#000000" },
+    { name: "白底黑字", bg: "#FFFFFF", fg: "#000000" },
+    { name: "橙底黑字", bg: "#FB8C00", fg: "#000000" },
+    { name: "青底黑字", bg: "#00E5FF", fg: "#000000" },
+    { name: "粉底黑字", bg: "#FF8FAB", fg: "#000000" },
+    { name: "浅灰底黑字", bg: "#BDBDBD", fg: "#000000" },
+    { name: "浅蓝底黑字", bg: "#90CAF9", fg: "#000000" },
+    { name: "浅绿底黑字", bg: "#A5D6A7", fg: "#000000" },
+    { name: "浅黄底黑字", bg: "#FFF176", fg: "#000000" },
+    { name: "黑底白字", bg: "#000000", fg: "#FFFFFF" },
+    { name: "红底白字", bg: "#E53935", fg: "#FFFFFF" },
+    { name: "蓝底白字", bg: "#1E88E5", fg: "#FFFFFF" },
+    { name: "绿底白字", bg: "#43A047", fg: "#FFFFFF" },
+    { name: "深青底白字", bg: "#00695C", fg: "#FFFFFF" },
+    { name: "深灰底白字", bg: "#424242", fg: "#FFFFFF" },
+    { name: "酒红底白字", bg: "#880E4F", fg: "#FFFFFF" },
+    { name: "藏青底白字", bg: "#1A237E", fg: "#FFFFFF" }
+  ];
+  var COLOR_KEY = "xianyu.cardColors";
+  var cardColors = { bg: "#000000", fg: "#FFDE00" };
+  try {
+    if (nativeStored && nativeStored.colors) cardColors = nativeStored.colors;
+    else {
+      var savedColors = JSON.parse(localStorage.getItem(COLOR_KEY) || "null");
+      if (savedColors && savedColors.bg && savedColors.fg) cardColors = savedColors;
+    }
+  } catch (e) {}
+  function applyColors() {
+    card.style.background = cardColors.bg;
+    card.style.color = cardColors.fg;
+  }
+  applyColors();
+  persistAll(); // 启动时把 localStorage 里迁过来的值写进原生存储
+
+  /* 从 24 对里随机换一对（不跟当前重复），换完就固定存下来 */
+  function randomizeColor() {
+    var pool = PAIRS.filter(function (p) { return !(p.bg === cardColors.bg && p.fg === cardColors.fg); });
+    if (!pool.length) pool = PAIRS;
+    var p = pool[Math.floor(Math.random() * pool.length)];
+    cardColors = { bg: p.bg, fg: p.fg };
+    persistAll();
+    applyColors();
+    return p;
+  }
+  if (randomOn) randomizeColor(); // 开关开着：大退重开后随机第一张的颜色
+
+  var colorModal = document.getElementById("colorModal");
+  var colorGrid = document.getElementById("colorGrid");
+  function buildGrid() {
+    colorGrid.innerHTML = "";
+    PAIRS.forEach(function (p) {
+      var d = document.createElement("div");
+      d.className = "pair" + (p.bg === cardColors.bg && p.fg === cardColors.fg ? " sel" : "");
+      d.style.background = p.bg;
+      d.innerHTML = '<span style="color:' + p.fg + '">示例</span><em style="color:' + p.fg + '">' + p.name + '</em>';
+      d.addEventListener("click", function () {
+        cardColors = { bg: p.bg, fg: p.fg };
+        persistAll();
+        applyColors();
+        closeModal();
+        showToast("已切换为" + p.name);
+      });
+      colorGrid.appendChild(d);
+    });
+  }
+  function openModal() { buildGrid(); colorModal.style.display = "flex"; }
+  function closeModal() { colorModal.style.display = "none"; }
+  document.getElementById("colorBtn").addEventListener("click", openModal);
+  document.getElementById("colorClose").addEventListener("click", closeModal);
+  /* 随机开关：点一下开/关，不立即换色；开着时保存后和大退重开才随机换色 */
+  function updateRandomBtn() {
+    var btn = document.getElementById("randomBtn");
+    btn.textContent = randomOn ? "随机开" : "随机";
+    btn.classList.toggle("on", randomOn);
+  }
+  document.getElementById("randomBtn").addEventListener("click", function () {
+    randomOn = !randomOn;
+    persistAll();
+    updateRandomBtn();
+    showToast(randomOn ? "随机已开" : "随机已关");
+  });
+  updateRandomBtn();
+  colorModal.addEventListener("click", function (e) { if (e.target === colorModal) closeModal(); });
+
+  function roundRectPath(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function layoutLines(text, maxW, size) {
+    var m = document.createElement("canvas").getContext("2d");
+    m.font = "700 " + size + "px sans-serif";
+    var out = [];
+    text.split("\n").forEach(function (para) {
+      if (!para) { out.push(""); return; }
+      var line = "";
+      for (var i = 0; i < para.length; i++) {
+        var test = line + para[i];
+        if (line && m.measureText(test).width > maxW) { out.push(line); line = para[i]; }
+        else line = test;
+      }
+      out.push(line);
+    });
+    return out;
+  }
+
+  /* alignTop 为 true 时文字靠本半区左上角（下半部分），否则垂直居中（上半部分） */
+  function drawHalf(ctx, text, y0, halfH, W, alignTop) {
+    var maxW = W - 160;
+    var size = 64;
+    var lines = layoutLines(text, maxW, size);
+    while (size > 28 && lines.length * size * 1.7 > halfH - 48) {
+      size -= 4;
+      lines = layoutLines(text, maxW, size);
+    }
+    ctx.fillStyle = cardColors.fg;
+    ctx.font = "700 " + size + "px sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    var lh = size * 1.7;
+    var y = alignTop ? (y0 + 24 + lh / 2) : (y0 + (halfH - lines.length * lh) / 2 + lh / 2);
+    lines.forEach(function (ln) { ctx.fillText(ln, 80, y); y += lh; });
+  }
+
+  function renderCardToCanvas() {
+    var W = 1200, H = 900;
+    var canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    var ctx = canvas.getContext("2d");
+    roundRectPath(ctx, 0, 0, W, H, 36);
+    ctx.fillStyle = cardColors.bg;
+    ctx.fill();
+    ctx.save();
+    roundRectPath(ctx, 0, 0, W, H, 36);
+    ctx.clip();
+    // 上半部分（联系方式，垂直居中）
+    drawHalf(ctx, topText, 0, H / 2, W, false);
+    // 中间分隔线
+    ctx.save();
+    ctx.globalAlpha = 0.35;
+    ctx.fillStyle = cardColors.fg;
+    ctx.fillRect(48, H / 2 - 1, W - 96, 2);
+    ctx.restore();
+    // 下半部分（补充文字，靠左上角）
+    drawHalf(ctx, bottomText, H / 2, H / 2, W, true);
+    ctx.restore();
+    return canvas;
+  }
+
+  document.getElementById("saveBtn").addEventListener("click", function () {
+    var dataUrl = renderCardToCanvas().toDataURL("image/png");
+    var b64 = dataUrl.split(",")[1];
+    var now = new Date();
+    function pad(n) { return (n < 10 ? "0" : "") + n; }
+    var name = "xianyu-card-" + now.getFullYear() + pad(now.getMonth() + 1) + pad(now.getDate()) +
+      "-" + pad(now.getHours()) + pad(now.getMinutes()) + pad(now.getSeconds()) + ".png";
+    if (window.AndroidGallery && window.AndroidGallery.saveImage) {
+      window.AndroidGallery.saveImage(b64, name);
+    } else {
+      var a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = name;
+      a.click();
+      clearBottomAfterSave();
+      if (randomOn) {
+        var p = randomizeColor();
+        showToast("已下载，下一张换成" + p.name);
+      } else {
+        showToast("已下载");
+      }
+    }
+  });
+})();
+</script>
+</body>
+</html>
